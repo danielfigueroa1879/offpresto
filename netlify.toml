@@ -1,0 +1,32 @@
+[build]
+  command = "npm run test && npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  # El SDK de AWS es grande: se instala como dependencia en vez de empaquetarse.
+  external_node_modules = ["@aws-sdk/client-s3", "@aws-sdk/s3-request-presigner"]
+
+[dev]
+  command = "npm run dev:web"
+  targetPort = 5173
+  port = 8888
+
+# SPA: todas las rutas del frontend van a index.html (las /api/* las atienden las funciones)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Strict-Transport-Security = "max-age=63072000; includeSubDomains; preload"
