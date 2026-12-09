@@ -1,0 +1,10 @@
+export * from "./types";
+export { extractDocument, fullText } from "./extract";
+export type { ExtractedDocument, ExtractedParagraph } from "./extract";
+export { markDocx, sanitizeFieldName, normalizeLiteral, chooseDelimiters, FIELD_NAME_RE } from "./mark";
+export { renderDocx, templateFieldNames, MissingFieldError } from "./render";
+export { validateTemplate, compareDocx } from "./validate";
+export { anonymize, deanonymize, rutDv } from "./anonymize";
+export type { PseudonymEntry } from "./anonymize";
+export { buildDocx } from "./draft";
+export type { DraftParagraph, DraftOptions } from "./draft";
