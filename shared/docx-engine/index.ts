@@ -7,4 +7,5 @@ export { validateTemplate, compareDocx } from "./validate";
 export { anonymize, deanonymize, rutDv } from "./anonymize";
 export type { PseudonymEntry } from "./anonymize";
 export { buildDocx } from "./draft";
+export { detectFields } from "./detect";
 export type { DraftParagraph, DraftOptions } from "./draft";

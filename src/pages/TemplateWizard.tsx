@@ -1,13 +1,14 @@
 /**
  * Flujo 2 — Creación de plantillas con fidelidad de formato.
- * preguntas → fuente (Word / PDF / sin documento) → ¿ocultar datos? → IA (solo señala campos)
+ * preguntas → fuente (Word / PDF / sin documento) → método: detección automática SIN IA (predeterminado)
+ *   o IA (con opción de ocultar datos; solo señala campos)
  * → revisión campo por campo → PRUEBA obligatoria (local + servidor) → guardada → ¿más modelos?
  */
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, DOCX_MIME, runAiJob, uploadToR2 } from "../lib/api";
 import {
-  anonymize, buildDocx, deanonymize, extractDocument, FIELD_TYPES, markDocx, sanitizeFieldName, validateTemplate,
+  anonymize, buildDocx, deanonymize, detectFields, extractDocument, FIELD_TYPES, markDocx, sanitizeFieldName, validateTemplate,
   type DraftParagraph, type ExtractedDocument, type FieldProposal, type FieldType, type PseudonymEntry, type ValidationReport,
 } from "../../shared/docx-engine";
 import { detectFormat, FORMAT_LABELS, type FormatKey } from "../../shared/formatters";
@@ -15,6 +16,7 @@ import DiffReport from "../components/DiffReport";
 
 type Step = "preguntas" | "fuente" | "privacidad" | "analizando" | "revision" | "guardada";
 type Source = "docx" | "pdf" | "ia";
+type Method = "auto" | "ia";
 
 interface Answers { tipo_documento: string; uso: string; firmante: string; detalles: string }
 
@@ -43,7 +45,9 @@ export default function TemplateWizard() {
   const [file, setFile] = useState<File | null>(null);
   const [original, setOriginal] = useState<Uint8Array | null>(null);
   const [extracted, setExtracted] = useState<ExtractedDocument | null>(null);
+  const [method, setMethod] = useState<Method>("auto");
   const [hide, setHide] = useState<boolean | null>(null);
+  const [pick, setPick] = useState(""); // texto seleccionado en la vista para marcarlo como campo
   const [manualNames, setManualNames] = useState("");
   const [manualAddresses, setManualAddresses] = useState("");
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -68,6 +72,22 @@ export default function TemplateWizard() {
       setOriginal(bytes);
     } catch {
       setError("No se pudo leer el documento. ¿Está dañado o protegido con contraseña?");
+    }
+  }
+
+  // --------------------------------------------------- Paso: detección sin IA (nada sale del navegador salvo el .docx a R2)
+  async function detectLocal() {
+    setStep("analizando");
+    setError(null);
+    setProgress("Buscando RUT, fechas, montos, horas, correos y teléfonos…");
+    try {
+      const up = await uploadToR2("draft_original", new Blob([original! as BlobPart], { type: DOCX_MIME }), DOCX_MIME);
+      setDraftId(up.draftId!);
+      setFields(toReview(detectFields(extracted!.paragraphs.map((p) => p.text)).map((c) => ({ ...c, etiqueta: c.etiqueta ?? c.nombre_campo, descripcion: c.descripcion ?? "" }))));
+      setStep("revision");
+    } catch (e) {
+      setError((e as Error).message);
+      setStep("privacidad");
     }
   }
 
@@ -172,7 +192,7 @@ export default function TemplateWizard() {
   }
 
   function reset() {
-    setStep("preguntas"); setName(""); setFile(null); setOriginal(null); setExtracted(null); setHide(null);
+    setStep("preguntas"); setName(""); setFile(null); setOriginal(null); setExtracted(null); setHide(null); setMethod("auto"); setPick("");
     setFields([]); setReport(null); setDraftId(null); setError(null); setPdfAccepted(false);
   }
 
@@ -183,7 +203,7 @@ export default function TemplateWizard() {
       <h1>Crear plantilla desde mi documento</h1>
       <ol className="steps">
         {["preguntas", "fuente", "privacidad", "revision", "guardada"].map((s, i) => (
-          <li key={s} className={s === step ? "on" : ""}>{i + 1}. {{ preguntas: "Preguntas", fuente: "Documento", privacidad: "Privacidad", revision: "Revisión y prueba", guardada: "Lista" }[s]}</li>
+          <li key={s} className={s === step ? "on" : ""}>{i + 1}. {{ preguntas: "Preguntas", fuente: "Documento", privacidad: "Campos", revision: "Revisión y prueba", guardada: "Lista" }[s]}</li>
         ))}
       </ol>
       {error && <div className="banner warn">{error}</div>}
@@ -243,20 +263,39 @@ export default function TemplateWizard() {
 
       {step === "privacidad" && (
         <div className="card">
-          <h3>¿Desea ocultar los datos reales antes del análisis?</h3>
-          <p className="muted">Si elige "Sí", los RUT, correos y teléfonos se reemplazan automáticamente por datos ficticios
-            <b> en su navegador</b>, antes de enviar el texto a la IA. Agregue también nombres y domicilios a ocultar.</p>
+          <h3>¿Cómo quiere marcar los datos variables?</h3>
           <div className="row">
-            <button className={hide === true ? "primary" : ""} onClick={() => setHide(true)}>Sí, ocultar</button>
-            <button className={hide === false ? "primary" : ""} onClick={() => setHide(false)}>No, continuar</button>
+            <label className="radio"><input type="radio" checked={method === "auto"} onChange={() => setMethod("auto")} /> Marcarlos yo mismo, con detección automática (sin IA) — recomendado</label>
+            <label className="radio"><input type="radio" checked={method === "ia"} onChange={() => setMethod("ia")} /> Que la IA me sugiera los campos</label>
           </div>
-          {hide && (
-            <div className="grid two">
-              <label>Nombres a ocultar (uno por línea)<textarea rows={4} value={manualNames} onChange={(e) => setManualNames(e.target.value)} /></label>
-              <label>Domicilios a ocultar (uno por línea)<textarea rows={4} value={manualAddresses} onChange={(e) => setManualAddresses(e.target.value)} /></label>
-            </div>
+
+          {method === "auto" && (
+            <>
+              <p className="muted">El sistema marca solo los RUT, fechas, montos, horas, correos y teléfonos. Luego usted agrega los nombres,
+                lugares y demás datos <b>seleccionándolos con el mouse</b> en la vista del documento. Es instantáneo, no tiene costo
+                y el texto <b>no se envía a ningún servicio de IA</b>.</p>
+              <button className="primary" onClick={detectLocal}>Detectar campos</button>
+            </>
           )}
-          <button className="primary" disabled={hide === null} onClick={analyze}>Analizar documento</button>
+
+          {method === "ia" && (
+            <>
+              <p><b>¿Desea ocultar los datos reales antes del análisis?</b></p>
+              <p className="muted">Si elige "Sí", los RUT, correos y teléfonos se reemplazan automáticamente por datos ficticios
+                <b> en su navegador</b>, antes de enviar el texto a la IA. Agregue también nombres y domicilios a ocultar.</p>
+              <div className="row">
+                <button className={hide === true ? "primary" : ""} onClick={() => setHide(true)}>Sí, ocultar</button>
+                <button className={hide === false ? "primary" : ""} onClick={() => setHide(false)}>No, continuar</button>
+              </div>
+              {hide && (
+                <div className="grid two">
+                  <label>Nombres a ocultar (uno por línea)<textarea rows={4} value={manualNames} onChange={(e) => setManualNames(e.target.value)} /></label>
+                  <label>Domicilios a ocultar (uno por línea)<textarea rows={4} value={manualAddresses} onChange={(e) => setManualAddresses(e.target.value)} /></label>
+                </div>
+              )}
+              <button className="primary" disabled={hide === null} onClick={analyze}>Analizar documento</button>
+            </>
+          )}
         </div>
       )}
 
@@ -294,7 +333,8 @@ export default function TemplateWizard() {
                 })}
               </tbody>
             </table>
-            <AddField onAdd={(literal, nm) => setFields([...fields, ...toReview([{ texto_literal: literal, nombre_campo: nm, tipo: "texto", etiqueta: nm, descripcion: "" }])])} />
+            <AddField literal={pick} setLiteral={setPick}
+              onAdd={(literal, nm, tipo) => setFields([...fields, ...toReview([{ texto_literal: literal, nombre_campo: nm, tipo, etiqueta: labelFromName(nm), descripcion: "" }])])} />
             {preview && "error" in preview && <p className="error">{preview.error}</p>}
             {preview && !("error" in preview) && preview.warnings.length > 0 && (
               <ul className="warnings">{preview.warnings.map((w, i) => <li key={i}>⚠ {w.message} {w.location && <span className="muted">({w.location})</span>}</li>)}</ul>
@@ -305,8 +345,9 @@ export default function TemplateWizard() {
             {report && <DiffReport report={report} />}
           </div>
 
-          <div className="card doc-preview">
+          <div className="card doc-preview" onMouseUp={() => { const t = window.getSelection()?.toString().trim() ?? ""; if (t && !t.includes("\n")) setPick(t); }}>
             <h3>Vista del texto</h3>
+            <p className="muted small">Seleccione con el mouse un nombre, lugar o dato y presione <b>+ Agregar campo</b>.</p>
             {extracted.paragraphs.map((p, i) => (
               <p key={i} className="para"><span className="muted small">{p.partLabel !== "Cuerpo del documento" ? `[${p.partLabel}] ` : ""}</span>{highlight(p.text, fields)}</p>
             ))}
@@ -333,14 +374,24 @@ export default function TemplateWizard() {
   }
 }
 
-function AddField({ onAdd }: { onAdd: (literal: string, name: string) => void }) {
-  const [literal, setLiteral] = useState("");
+function AddField({ literal, setLiteral, onAdd }: {
+  literal: string; setLiteral: (v: string) => void; onAdd: (literal: string, name: string, tipo: FieldType) => void;
+}) {
   const [nm, setNm] = useState("");
+  const [tipo, setTipo] = useState<FieldType>("texto");
+  const [lastLit, setLastLit] = useState(literal);
+  if (literal !== lastLit) { // nueva selección: sugerir nombre a partir del texto
+    setLastLit(literal);
+    setNm(literal ? sanitizeFieldName(literal.split(/\s+/).slice(0, 3).join("_")) : "");
+  }
   return (
     <div className="row add-field">
-      <input placeholder="Texto exacto a convertir en campo (cópielo de la vista)" value={literal} onChange={(e) => setLiteral(e.target.value)} />
+      <input placeholder="Texto exacto (selecciónelo en la vista del documento)" value={literal} onChange={(e) => setLiteral(e.target.value)} />
       <input placeholder="nombre_campo" value={nm} onChange={(e) => setNm(sanitizeFieldName(e.target.value))} />
-      <button disabled={!literal || !nm} onClick={() => { onAdd(literal, nm); setLiteral(""); setNm(""); }}>+ Agregar campo</button>
+      <select value={tipo} onChange={(e) => setTipo(e.target.value as FieldType)}>
+        {FIELD_TYPES.map((t) => <option key={t}>{t}</option>)}
+      </select>
+      <button disabled={!literal || !nm} onClick={() => { onAdd(literal, nm, tipo); setLiteral(""); setNm(""); setTipo("texto"); }}>+ Agregar campo</button>
     </div>
   );
 }
@@ -361,6 +412,8 @@ function toReview(campos: AiField[]): ReviewField[] {
 }
 
 const toProposal = (f: ReviewField): FieldProposal => ({ texto_literal: f.literal, nombre_campo: f.name, tipo: f.type });
+
+const labelFromName = (n: string) => { const t = n.replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 

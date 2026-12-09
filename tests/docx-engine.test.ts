@@ -132,3 +132,35 @@ describe("anonimización y formatos", () => {
     expect(isValidRut("12.345.678-9")).toBe(false);
   });
 });
+
+describe("detección sin IA", () => {
+  it("encuentra montos, fechas, RUT, horas, correos y teléfonos sin solaparse", async () => {
+    const { detectFields } = await import("../shared/docx-engine");
+    const f = detectFields([
+      "Don Juan Pérez Soto, RUT 12.345.678-5, recibe $15.000.000.- (quince millones de pesos) el 9 de diciembre de 2026 a las 14:30 hrs.",
+      "Coquimbo, 9 de diciembre de 2026. Fono +56 9 1234 5678, correo juan@x.cl, plazo al 10/01/2027.",
+      "Testigo: RUT 9.876.543-3 y pago de $3.000 (tres mil pesos).",
+    ]);
+    const lits = f.map((x) => `${x.nombre_campo}=${x.texto_literal}`);
+    expect(lits).toEqual([
+      "monto=$15.000.000.- (quince millones de pesos)",
+      "fecha=9 de diciembre de 2026",
+      "rut=12.345.678-5",
+      "hora=14:30 hrs.",
+      "fecha_2=10/01/2027",
+      "correo=juan@x.cl",
+      "telefono=+56 9 1234 5678",
+      "monto_2=$3.000 (tres mil pesos)",
+      "rut_2=9.876.543-3",
+    ]);
+  });
+
+  it("lo detectado pasa la prueba de fidelidad sobre el documento de ejemplo", async () => {
+    const { detectFields } = await import("../shared/docx-engine");
+    const original = buildFixture();
+    const props = detectFields(extractDocument(original).paragraphs.map((p) => p.text));
+    expect(props.map((p) => p.tipo)).toEqual(expect.arrayContaining(["monto", "fecha", "rut", "hora"]));
+    const m = markDocx(original, props);
+    expect(validateTemplate(original, m.bytes, m.originalValues, m.delimiters).identical).toBe(true);
+  });
+});
