@@ -12,10 +12,17 @@ import { HttpError } from "./http";
 
 let client: S3Client | null = null;
 
+/** Acepta el Account ID solo o la URL completa del endpoint (error frecuente al configurarlo). */
+export function accountId(raw = env("R2_ACCOUNT_ID")): string {
+  const m = raw.trim().match(/[0-9a-f]{32}/i);
+  if (!m) throw new Error("R2_ACCOUNT_ID inválido: debe ser el código de 32 caracteres de su cuenta de Cloudflare");
+  return m[0].toLowerCase();
+}
+
 export function r2(): S3Client {
   client ??= new S3Client({
     region: "auto",
-    endpoint: `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`,
+    endpoint: `https://${accountId()}.r2.cloudflarestorage.com`,
     credentials: { accessKeyId: env("R2_ACCESS_KEY_ID"), secretAccessKey: env("R2_SECRET_ACCESS_KEY") },
     // El SDK (>=3.729) agrega por defecto un checksum CRC32 a las URLs firmadas,
     // calculado sobre un cuerpo vacío: R2 rechaza la subida real del navegador.
