@@ -11,7 +11,12 @@ import { FIELD_TYPES } from "../../../shared/docx-engine/types";
 const MODEL = "claude-opus-5-5";
 
 let client: Anthropic | null = null;
-const ai = () => (client ??= new Anthropic()); // lee ANTHROPIC_API_KEY
+const ai = () => {
+  if (!process.env.ANTHROPIC_API_KEY) {
+    throw new Error("La IA aún no está configurada (falta ANTHROPIC_API_KEY en Netlify). Avise al administrador.");
+  }
+  return (client ??= new Anthropic()); // lee ANTHROPIC_API_KEY
+};
 
 export const Answers = z.object({
   tipo_documento: z.string().max(200),
