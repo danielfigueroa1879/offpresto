@@ -7,7 +7,7 @@ import type { Config } from "@netlify/functions";
 import { z } from "zod";
 import { body, handler, HttpError, json, requireMethod } from "./_lib/http";
 import { db, requireUser } from "./_lib/supabase";
-import { env, SITE_URL } from "./_lib/env";
+import { SITE_URL } from "./_lib/env";
 
 const Input = z.object({ plan_id: z.string().min(1).max(40) });
 
@@ -15,6 +15,8 @@ export default handler(async (req) => {
   requireMethod(req, "POST");
   const user = await requireUser(req);
   const { plan_id } = await body(req, Input);
+  const mpToken = process.env.MP_ACCESS_TOKEN;
+  if (!mpToken) throw new HttpError(503, "El pago con Mercado Pago aún no está disponible. Use transferencia.");
 
   const { data: plan } = await db().from("plans").select("*").eq("id", plan_id).eq("active", true).single();
   if (!plan || !plan.allowed_methods.includes("mercadopago")) throw new HttpError(400, "Plan no disponible para Mercado Pago");
@@ -28,7 +30,7 @@ export default handler(async (req) => {
   const res = await fetch("https://api.mercadopago.com/checkout/preferences", {
     method: "POST",
     headers: {
-      authorization: `Bearer ${env("MP_ACCESS_TOKEN")}`,
+      authorization: `Bearer ${mpToken}`,
       "content-type": "application/json",
       "x-idempotency-key": payment.id,
     },

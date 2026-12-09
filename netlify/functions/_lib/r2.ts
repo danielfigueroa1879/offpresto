@@ -17,6 +17,10 @@ export function r2(): S3Client {
     region: "auto",
     endpoint: `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`,
     credentials: { accessKeyId: env("R2_ACCESS_KEY_ID"), secretAccessKey: env("R2_SECRET_ACCESS_KEY") },
+    // El SDK (>=3.729) agrega por defecto un checksum CRC32 a las URLs firmadas,
+    // calculado sobre un cuerpo vacío: R2 rechaza la subida real del navegador.
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
   });
   return client;
 }
@@ -26,8 +30,9 @@ const bucket = () => env("R2_BUCKET");
 export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 export const keys = {
+  // Prefijo propio "drafts/" para que la regla de ciclo de vida de R2 los borre a los 7 días.
   draft: (uid: string, draftId: string, file: "original.docx" | "marked.docx" | "source.pdf") =>
-    `users/${uid}/drafts/${draftId}/${file}`,
+    `drafts/${uid}/${draftId}/${file}`,
   templateOriginal: (uid: string, templateId: string) => `users/${uid}/templates/${templateId}/original.docx`,
   templateMarked: (uid: string, templateId: string) => `users/${uid}/templates/${templateId}/template.docx`,
   receipt: (uid: string, id: string, ext: string) => `users/${uid}/receipts/${id}.${ext}`,
@@ -37,7 +42,8 @@ export const keys = {
 
 /** Impide que un usuario toque claves de otro. */
 export function assertOwnKey(uid: string, key: string) {
-  if (!key.startsWith(`users/${uid}/`) || key.includes("..")) throw new HttpError(403, "Archivo no autorizado");
+  const own = key.startsWith(`users/${uid}/`) || key.startsWith(`drafts/${uid}/`);
+  if (!own || key.includes("..")) throw new HttpError(403, "Archivo no autorizado");
 }
 
 export async function presignPut(key: string, contentType: string, contentLength: number, expiresIn = 300) {

@@ -3,7 +3,7 @@
 Plataforma multiusuario para crear plantillas Word **idénticas al documento original** y generar documentos diarios en segundos, **sin IA**.
 
 - Arquitectura, esquema, R2 y motor `.docx`: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md)
-- Esquema SQL + RLS: [supabase/migrations/0001_init.sql](supabase/migrations/0001_init.sql)
+- Esquema SQL + RLS: [0001_init.sql](supabase/migrations/0001_init.sql) y luego [0002_grants.sql](supabase/migrations/0002_grants.sql) (ejecutar ambos en orden)
 
 ## Estructura
 
@@ -18,7 +18,7 @@ tests/                Pruebas del motor (vitest)
 
 ## Puesta en marcha
 
-1. **Supabase**: cree el proyecto, ejecute `supabase/migrations/0001_init.sql` en el SQL Editor y active *Email* en Auth (con confirmación de correo). En *URL Configuration* agregue su dominio de Netlify. Luego de registrarse, conviértase en admin:
+1. **Supabase**: cree el proyecto, ejecute `supabase/migrations/0001_init.sql` y después `0002_grants.sql` en el SQL Editor y active *Email* en Auth (con confirmación de correo). En *URL Configuration* agregue su dominio de Netlify. Luego de registrarse, conviértase en admin:
    `update public.profiles set role = 'admin' where email = 'su-correo';`
 2. **Cloudflare R2**: cree el bucket privado `offpresto-private`, un token de API con *Object Read & Write* solo sobre ese bucket, la regla CORS y la regla de ciclo de vida descritas en la arquitectura (sección 3).
 3. **Mercado Pago**: obtenga el *Access Token* y, en *Webhooks*, configure `https://SU-SITIO/api/payments/mercadopago/webhook` con el evento **Pagos**. Copie la clave secreta en `MP_WEBHOOK_SECRET`.

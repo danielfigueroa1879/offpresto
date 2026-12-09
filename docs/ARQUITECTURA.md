@@ -57,9 +57,9 @@ Puntos de seguridad:
 Un bucket privado (`offpresto-private`), sin acceso público:
 
 ```
-users/{uid}/drafts/{draftId}/original.docx     ← subida directa (temporal)
-users/{uid}/drafts/{draftId}/marked.docx       ← subida directa (temporal)
-users/{uid}/drafts/{draftId}/source.pdf        ← subida directa (temporal)
+drafts/{uid}/{draftId}/original.docx           ← subida directa (temporal)
+drafts/{uid}/{draftId}/marked.docx             ← subida directa (temporal)
+drafts/{uid}/{draftId}/source.pdf              ← subida directa (temporal)
 users/{uid}/templates/{templateId}/original.docx   ← BASE intacta
 users/{uid}/templates/{templateId}/template.docx   ← con {campos}
 users/{uid}/receipts/{uuid}.pdf|jpg|png
@@ -68,13 +68,13 @@ users/{uid}/generated/{yyyy}/{mm}/{docId}.docx
 
 Flujo de *presigned URLs*:
 1. El cliente pide `POST /api/r2/presign {kind, content_type, size}`.
-2. La función valida sesión, suscripción, tipo y tamaño, y **arma la clave** con `users/{uid}/` (el cliente nunca elige la ruta).
+2. La función valida sesión, suscripción, tipo y tamaño, y **arma la clave** con `users/{uid}/` o `drafts/{uid}/` (el cliente nunca elige la ruta).
 3. Devuelve una URL `PUT` de 5 min con `Content-Type` y `Content-Length` firmados.
 4. Las descargas usan `GET` firmados de 2 min (`/api/files/download`), siempre después de verificar el dueño en la BD.
 
 Configuración en Cloudflare:
 - **CORS** del bucket: `AllowedOrigins: [https://su-sitio.netlify.app, http://localhost:8888]`, `AllowedMethods: [PUT, GET]`, `AllowedHeaders: [content-type]`.
-- **Lifecycle rule**: borrar `users/*/drafts/` a los 7 días (prefijo de borradores).
+- **Lifecycle rule**: borrar el prefijo `drafts/` a los 7 días.
 - Token de API con permiso *Object Read & Write* solo sobre ese bucket.
 
 ## 4. Motor `.docx` con fidelidad estricta (`shared/docx-engine`)
@@ -123,7 +123,7 @@ Como misma entrada produce misma salida, si los cuatro niveles coinciden, Word y
 **Flujo 2.** Preguntas → Word (recomendado) / PDF (aviso, alternativa "requiere revisión de formato") / sin documento (borrador IA) → ¿ocultar datos? → IA en segundo plano → revisión campo por campo con vista previa en vivo (ocurrencias, advertencias, texto resaltado) → prueba local → subida → prueba en servidor → guardado → "¿Tiene más modelos?".
 
 ## 6. Normativa chilena (Ley 19.628 / Ley 21.719)
-- Aislamiento por usuario: RLS en todas las tablas y prefijo `users/{uid}/` validado en el servidor para R2.
+- Aislamiento por usuario: RLS en todas las tablas y prefijos `users/{uid}/` y `drafts/{uid}/` validados en el servidor para R2.
 - Seudonimización opcional **en el navegador** antes de enviar texto a la IA; el texto enviado se borra de `ai_jobs` al terminar.
 - Minimización: no se guardan los valores originales de la prueba. Los borradores en R2 expiran a los 7 días.
 - Trazabilidad: `audit_log` para aprobaciones, rechazos, extensiones y suspensiones.
